@@ -1,0 +1,110 @@
+diff --git a/desktop/base/controller.mjs b/desktop/base/controller.mjs
+index 4de9bd9..28bb9ef 100644
+--- a/desktop/base/controller.mjs
++++ b/desktop/base/controller.mjs
+@@ -222,5 +222,5 @@ async function connect(){
+   board:board.api,clearBoard:()=>board.clear(),
+   get state(){return state},catalog,command:(op,value,d)=>op==='fx'?controls.fx(value,d):command(op,value,d),
+-  library:Object.fromEntries(['init','onNotice','onAvailability','onExternal','onChange','choose','scan','drop','folder','device','onDevice'].map(k=>[k,host[k]])),
++  library:Object.fromEntries(['init','onNotice','onAvailability','onExternal','onChange','choose','scan','drop','folder','device','onDevice','panako'].map(k=>[k,host[k]])),
+   resize,settings,fields,settingControl,parseOptions,routingInfo,
+   initialSettings:spec=>settingsFor(spec,state.graph,{}),
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+index e72a0a5..48bf277 100644
+--- a/desktop/main.cjs
++++ b/desktop/main.cjs
+@@ -61,7 +61,15 @@ async function ingest(paths,id){
+ const video=require('./video-io.cjs')()
+ const audioInput=require('./audio-input.cjs').audioInput()
++let panako,deckPlaying=false,panakoClosing
++function stopPanako(){
++ const current=panako
++ panako=null
++ if(current)panakoClosing=current.dispose()
++ return panakoClosing
++}
+ const emitDevice=(...args)=>send('vj-device',...args)
+ const devices={osc:require('./osc.cjs').createOSC(emitDevice),streamdeck:require('./stream-deck.cjs')(emitDevice)}
+ function closeDevices(){
++ stopPanako()
+  devices.osc.stop()
+  devices.streamdeck.stop().catch(console.error)
+@@ -75,4 +83,16 @@ const assistant=require('./assistant.cjs')(ipcMain,()=>win?.webContents,send)
+ function state(){return {files:lib.list(),folders:lib.folders(),settings:lib.settings(),nextCue:lib.nextCue()}}
+ const actions={
++ async panako(op,arg){
++  if(op==='release')return stopPanako()
++  if(panakoClosing)await panakoClosing
++  panako??=require('./panako.cjs').createSearch({
++   lib,dir:app.getPath('userData'),playing:()=>deckPlaying,
++   choose:async()=>{
++    const r=await dialog.showOpenDialog(win,{title:'音紋DBのコピー先を選択',properties:['openDirectory','createDirectory']})
++    return r.canceled?null:r.filePaths[0]
++   }
++  })
++  return panako.action(op,arg)
++ },
+  updates:(op,value)=>updates(op,value),
+  device:(key,token,op,arg)=>{
+@@ -101,5 +121,5 @@ const actions={
+  },
+  assistant:mode=>assistant.connect(mode),
+- status:data=>bridge?.broadcast('deck.status',data),
++ status:data=>{deckPlaying=data.some(d=>d.playing||d.onAir);bridge?.broadcast('deck.status',data)},
+  async choose(folder,id){
+   const {filePaths}=await dialog.showOpenDialog(win,{properties:[folder?'openDirectory':'openFile','multiSelections'],filters:folder?[]:[{name:'動画・静止画',extensions:['mp4','mov','m4v','webm','mkv','ogv','png','jpg','jpeg','webp','bmp']}]})
+@@ -109,4 +129,5 @@ const actions={
+  async scan(){
+   for(const {file} of lib.q('SELECT file FROM asset ORDER BY id DESC').all())await lib.resolve(file)
++  panako?.invalidate()
+   return {files:lib.list()}
+  },
+diff --git a/desktop/preload.cjs b/desktop/preload.cjs
+index aad10df..561cdc9 100644
+--- a/desktop/preload.cjs
++++ b/desktop/preload.cjs
+@@ -12,4 +12,5 @@ window.addEventListener('keydown',e=>{
+ },true)
+ contextBridge.exposeInMainWorld('host',{
++ panako:(op,arg)=>invoke('panako',op,arg),
+  updates:(op,value)=>invoke('updates',op,value),
+  packages:(action,value)=>ipc.invoke('packages',action,value),
+diff --git a/release/desktop-files.txt b/release/desktop-files.txt
+index 1d4cf10..003635e 100644
+--- a/release/desktop-files.txt
++++ b/release/desktop-files.txt
+@@ -187,4 +187,5 @@ desktop/packages/host.cjs
+ desktop/packages/manifest.cjs
+ desktop/packages/store.cjs
++desktop/panako.cjs
+ desktop/preload.cjs
+ desktop/projector.html
+diff --git a/sdk/renderer.ts b/sdk/renderer.ts
+index cdc3342..3996fa4 100644
+--- a/sdk/renderer.ts
++++ b/sdk/renderer.ts
+@@ -490,4 +490,6 @@ export interface ControllerSDK {
+  command(op:'tempo',value:{percent:number,range:6|10|50|100},deck:string):Promise<void>
+  command(op:'seek',seconds:number,deck:string):Promise<void>
++ command(op:'analysis',source:AnalysisSource|''):Promise<void>
++ command(op:'refreshAudioDevices'):Promise<void>
+  command(op:'mix'|'volume'|'transition',value:number):Promise<void>
+  command(op:'mix'|'transition',value:number,node:VideoNodeRef):Promise<void>
+@@ -575,5 +577,17 @@ export interface MidiDevices {
+ export type FolderInfo={id:number,name:string,assets:number[]}
+ export type ImportResult={files:Asset[],imported:number[],first?:number}|null
++export interface PanakoStatus {
++ folder:string,capacity:number,max:number,used:number,auto:boolean,wait:string,
++ registered:number,silent:number,offline:number,pending:number,failed:number,reason:string,next:string
++}
++export interface PanakoHit {
++ id:number,seconds:4|8,score:number,rate:number,ref:number,query:number
++}
+ export interface RendererLibrary {
++ panako(op:'status'|'register'|'pause'):Promise<PanakoStatus>
++ panako(op:'tick'|'folder',live:boolean):Promise<PanakoStatus>
++ panako(op:'max',mib:number):Promise<PanakoStatus>
++ panako(op:'query',pcm:Uint8Array):Promise<PanakoHit[]>
++ panako(op:'release'):Promise<void>
+  init():{files:Asset[],folders:FolderInfo[],settings:Record<string,unknown>}
+  onNotice(fn:(message:string)=>void):()=>void

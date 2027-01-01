@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "dock.panako",
+  "title": "音紋サーチ",
+  "version": "0.1.0",
+  "description": "解析入力の直近4秒と8秒を手持ち動画に照合し、選んだ候補をデッキへロードします。ローカルのPanako実行環境が必要です。",
+  "kind": "dock",
+  "entry": "./main.mjs",
+  "input": ["state"],
+  "output": ["commands"],
+  "multiple": true,
+  "behavior": "shared",
+  "service": "panako",
+  "providers": ["serviceFactory"]
+}

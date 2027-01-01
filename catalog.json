@@ -1,4 +1,12 @@
 {
   "version": 1,
-  "packages": []
+  "packages": [
+    {
+      "id": "dock.panako",
+      "title": "音紋サーチ",
+      "version": "0.1.0",
+      "url": "plugins/analysis/panako-search/src/sdk/packages/panako-search.zip",
+      "sha256": "67f24c6e044c3d2f74be511e71023bc6ac9ceb1eaacd374df13834629a46abd0"
+    }
+  ]
 }
